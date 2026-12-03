@@ -31,11 +31,39 @@ local COLORS = {
     missingHover = {"FailedHighlight", 1, 0.1, 0.1},
 }
 
+-- Text desaturation (Display): the guide's colours, its own and the ones inside the text, moved toward grey.
+local function Desaturate(r, g, b)
+    local amount = tonumber(ns.db and ns.db.textDesaturate) or 0
+    if amount <= 0 then return r, g, b end
+    amount = math.min(amount, 1)
+    local grey = 0.299 * r + 0.587 * g + 0.114 * b
+    return r + (grey - r) * amount, g + (grey - g) * amount, b + (grey - b) * amount
+end
+
+local function DesaturateText(text)
+    if type(text) ~= "string" or (tonumber(ns.db and ns.db.textDesaturate) or 0) <= 0 then return text end
+    return (text:gsub("|c(%x%x)(%x%x)(%x%x)(%x%x)", function(alpha, r, g, b)
+        r, g, b = Desaturate(tonumber(r, 16) / 255, tonumber(g, 16) / 255, tonumber(b, 16) / 255)
+        return ("|c%s%02x%02x%02x"):format(alpha, math.floor(r * 255 + 0.5), math.floor(g * 255 + 0.5),
+            math.floor(b * 255 + 0.5))
+    end))
+end
+ns.DesaturateText = DesaturateText
+
 local function TrackerColor(key)
     local name, r, g, b = unpack(COLORS[key])
     local color = OBJECTIVE_TRACKER_COLOR and OBJECTIVE_TRACKER_COLOR[name]
-    if color then return color.r, color.g, color.b end
-    return r, g, b
+    if color then r, g, b = color.r, color.g, color.b end
+    return Desaturate(r, g, b)
+end
+
+-- Dark mode: the header bars' buttons in grey (see ns.Tint); again after each change of their texture.
+local function TintButton(button)
+    if not (ns.Tint and button) then return end
+    for _, get in ipairs({"GetNormalTexture", "GetPushedTexture"}) do
+        local texture = button[get] and button[get](button)
+        if texture then ns.Tint(texture, 0.8) end
+    end
 end
 
 local root, activeHeader, upcomingHeader, wheelArea, grip
@@ -552,6 +580,7 @@ local function CreateStepButton(header, direction, anchor)
     button:SetNormalTexture("Interface/Buttons/UI-SpellbookIcon-" .. page .. "Page-Up")
     button:SetPushedTexture("Interface/Buttons/UI-SpellbookIcon-" .. page .. "Page-Down")
     button:SetHighlightTexture("Interface/Buttons/UI-Common-MouseHilight", "ADD")
+    TintButton(button)
     button:SetScript("OnClick", StepButton_OnClick)
     button:SetScript("OnEnter", StepButton_OnEnter)
     button:SetScript("OnLeave", GameTooltip_Hide)
@@ -578,6 +607,7 @@ local function SetCollapseButton(button, collapsed)
     local state = collapsed and "expand" or "collapse"
     button:SetNormalAtlas("ui-questtrackerbutton-secondary-" .. state)
     button:SetPushedAtlas("ui-questtrackerbutton-secondary-" .. state .. "-pressed")
+    TintButton(button)
 end
 
 -- Looks like ObjectiveTrackerModuleHeaderTemplate; collapseKey is the saved setting it toggles.
@@ -621,6 +651,7 @@ local function CreateHeader(collapseKey)
 
     header.Background = header:CreateTexture(nil, "BACKGROUND")
     header.Background:SetAtlas("UI-QuestTracker-Secondary-Objective-Header", true)
+    if ns.Tint then ns.Tint(header.Background, 0.55) end
     header.Background:SetPoint("CENTER")
     header.backgroundWidth = header.Background:GetWidth()
 
@@ -979,7 +1010,11 @@ local function Build()
     activeHeader.Report = CreateFrame("Button", nil, activeHeader)
     activeHeader.Report:SetSize(16, 16)
     activeHeader.Report:SetPoint("RIGHT", activeHeader.Previous, "LEFT", -2, 0)
-    activeHeader.Report:SetNormalFontObject("GameFontNormal")
+    activeHeader.Report:SetNormalFontObject(ns.IsDark and ns.IsDark() and "GameFontHighlight" or "GameFontNormal")
+    -- Dark mode: the question mark white like the other buttons' grey, not gold.
+    if ns.OnTheme then
+        ns.OnTheme(function(dark) activeHeader.Report:SetNormalFontObject(dark and "GameFontHighlight" or "GameFontNormal") end)
+    end
     activeHeader.Report:SetHighlightFontObject("GameFontHighlight")
     activeHeader.Report:SetText("?")
     activeHeader.Report:SetScript("OnClick", function() ns.ShowReport() end)
@@ -994,6 +1029,7 @@ local function Build()
     activeHeader.Prereqs:SetSize(16, 16)
     activeHeader.Prereqs:SetPoint("RIGHT", activeHeader.Report, "LEFT", -2, 0)
     activeHeader.Prereqs:SetNormalTexture("Interface\\GossipFrame\\AvailableQuestIcon")
+    TintButton(activeHeader.Prereqs)
     activeHeader.Prereqs:SetHighlightTexture("Interface\\Buttons\\UI-Common-MouseHilight", "ADD")
     activeHeader.Prereqs:SetScript("OnClick", function() ns.TogglePrereqs() end)
     activeHeader.Prereqs:SetScript("OnEnter", function(self)
@@ -1023,6 +1059,7 @@ local function Build()
     activeHeader.Return:SetSize(14, 14)
     activeHeader.Return:SetPoint("RIGHT", activeHeader.Upcoming, "LEFT", -3, 0)
     activeHeader.Return:SetNormalTexture("Interface\\Buttons\\UI-RefreshButton")
+    TintButton(activeHeader.Return)
     activeHeader.Return:SetHighlightTexture("Interface\\Buttons\\UI-RefreshButton", "ADD")
     activeHeader.Return:SetScript("OnClick", function()
         local rxp = ns.GetRXP()
@@ -1063,6 +1100,7 @@ local function Build()
     back:SetSize(14, 14)
     back:SetPoint("RIGHT", upcomingHeader.Collapse, "LEFT", -3, 0)
     back:SetNormalTexture("Interface\\Buttons\\UI-RefreshButton")
+    TintButton(back)
     back:SetHighlightTexture("Interface\\Buttons\\UI-RefreshButton", "ADD")
     back:SetScript("OnClick", function()
         scrollOffset = 0
@@ -1558,7 +1596,7 @@ local function PlaceRow(kind, line, block, y)
     local text = kind == "line" and line.text or block.title
     -- Names in guide text carry their own colours; a line that is red as a whole must not.
     if row.missing then text = (text:gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", "")) end
-    row.Text:SetText(text)
+    row.Text:SetText(DesaturateText(text))
     if #follow > 0 then
         local _, fontHeight = row.Text:GetFont()
         local shown = math.min(row.Text:GetStringWidth() or 0, textWidth)
@@ -1679,6 +1717,7 @@ local function Draw(title, tooltipTitle, active, upcoming, floor)
     local arrow = ns.db.upcomingHidden and "Down" or "Up"
     activeHeader.Upcoming:SetNormalTexture("Interface/Buttons/Arrow-" .. arrow .. "-Up")
     activeHeader.Upcoming:SetPushedTexture("Interface/Buttons/Arrow-" .. arrow .. "-Down")
+    TintButton(activeHeader.Upcoming)
     activeHeader.tooltipTitle = tooltipTitle
     SetCollapseButton(activeHeader.Collapse, ns.db.activeCollapsed)
 
@@ -2029,6 +2068,7 @@ local function CreateStand()
     stand:SetHeight(32)
     stand.Background = stand:CreateTexture(nil, "BACKGROUND")
     stand.Background:SetAtlas("ui-questtracker-primary-objective-header", true)
+    if ns.Tint then ns.Tint(stand.Background, 0.55) end
     stand.Background:SetPoint("CENTER")
     stand.Text = stand:CreateFontString(nil, "ARTWORK",
         ObjectiveTrackerHeaderFont and "ObjectiveTrackerHeaderFont" or "GameFontNormalMed2")
@@ -2041,6 +2081,7 @@ local function CreateStand()
     stand.Button:SetPoint("RIGHT", -1, 0)
     stand.Button:SetNormalAtlas("ui-questtrackerbutton-expand-all")
     stand.Button:SetPushedAtlas("ui-questtrackerbutton-expand-all-pressed")
+    TintButton(stand.Button)
     stand.Button:SetHighlightAtlas("ui-questtrackerbutton-red-highlight", "ADD")
     stand.Button:SetScript("OnClick", function(button)
         PlaySound(SOUNDKIT.IG_MAINMENU_OPTION_CHECKBOX_ON)
@@ -2186,7 +2227,9 @@ end)
 -- Steps with missing prerequisites. RestedXP skips a step on its own when its quest is not in the quest log
 -- (.isOnQuest) or a quest before it is not done (.isQuestTurnedIn): "Step skipped: Missing pre-requisites". With
 -- holdMissing such a step stays, with a red line naming the missing quest, until the player ticks that line off or
--- the condition is met. Not for quests already turned in or meant for another race or class: those are skipped.
+-- the condition is met. Not for quests already turned in or meant for another race or class, nor for a quest a later
+-- step of the guide, or of the guides that follow it (#next), picks up, works on or hands in again: those are skipped
+-- as RestedXP means to.
 
 local HOLD_TAGS = {isOnQuest = "log", isQuestTurnedIn = "done"}
 local originals = {}
@@ -2212,6 +2255,79 @@ local function MissingQuest(rxp, kind, element)
     end
 end
 
+-- The last step of the guide with each quest (picked up, worked on or handed in), by quest ID, and each step's place.
+-- A quest of a guide that follows counts as after every step of this one.
+local laterCache = {}
+local QUEST_TAGS = {accept = true, complete = true, turnin = true}
+local NEXT_DEPTH = 5
+
+-- The guides after this one, found the way RestedXP's quest log finds them: #next names one or more (";"), each with
+-- its group in front (group, a backslash, the name) or in this guide's group; the first one active for this character.
+local function NextGuides(rxp, guide)
+    local list = {}
+    if not (rxp.FetchGuide and rxp.ProcessGuideTable) then return list end
+    for _ = 1, NEXT_DEPTH do
+        local names = type(guide) == "table" and guide.next
+        if type(names) ~= "string" or names == "" then break end
+        local found
+        for name in names:gmatch("%s*([^;]+)%s*") do
+            local group = guide.group
+            name = name:gsub("^%s*(.+)\\%s*", function(prefix)
+                group = prefix
+                return ""
+            end)
+            local ok, nextGuide = pcall(rxp.FetchGuide, rxp, group, name)
+            if ok and type(nextGuide) == "table" then
+                found = nextGuide
+                if not rxp.IsGuideActive or rxp.IsGuideActive(nextGuide) then break end
+            end
+        end
+        if not found or found == guide then break end
+        local ok, processed = pcall(rxp.ProcessGuideTable, found)
+        if ok and type(processed) == "table" and type(processed.steps) == "table" then list[#list + 1] = processed end
+        guide = found
+    end
+    return list
+end
+
+local function GuideQuests(rxp, guide)
+    if laterCache.guide == guide then return laterCache.last, laterCache.place end
+    local last, place = {}, {}
+    local function Add(step, index)
+        for _, element in ipairs(step.elements or {}) do
+            if QUEST_TAGS[element.tag] then
+                local ids = type(element.questIds) == "table" and element.questIds or {element.questId}
+                for _, raw in pairs(ids) do
+                    local id = tonumber(raw)
+                    if id and id > 0 then
+                        last[id] = index
+                        local real = rxp.GetQuestId and rxp.GetQuestId(id, nil, true)
+                        if real then last[real] = index end
+                    end
+                end
+            end
+        end
+    end
+    for index, step in ipairs(guide.steps or {}) do
+        place[step] = index
+        Add(step, index)
+    end
+    for _, nextGuide in ipairs(NextGuides(rxp, guide)) do
+        for _, step in ipairs(nextGuide.steps) do Add(step, math.huge) end
+    end
+    laterCache.guide, laterCache.last, laterCache.place = guide, last, place
+    return last, place
+end
+
+-- A step after this one still has the quest: RestedXP's skip loses nothing.
+local function ComesAgain(rxp, step, id)
+    local guide = rxp.currentGuide
+    if type(guide) ~= "table" or type(guide.steps) ~= "table" then return false end
+    local last, place = GuideQuests(rxp, guide)
+    local here = place[step] or step.index
+    return here ~= nil and (last[id] or 0) > here
+end
+
 local function Checked(rxp, tag, frame, event, ...)
     local element = frame.element
     local step = element.step
@@ -2228,6 +2344,10 @@ local function Checked(rxp, tag, frame, event, ...)
     if not ns.db.holdMissing or released[step] then return result end
     local id = MissingQuest(rxp, HOLD_TAGS[tag], element)
     if not id then return result end
+    if ComesAgain(rxp, step, id) then
+        held[step] = nil
+        return result
+    end
     step.completed = false
     element.tooltipText = nil
     local hold = held[step]

@@ -30,6 +30,8 @@ ns.defaults = {
     lineButtons = true,   -- target and item buttons on the guide's lines (LineButtons.lua)
     lineButtonSide = "RIGHT",   -- those buttons after the lines' text or before it
     textAlign = "LEFT",   -- the guide's text at the frame's left or right side
+    darkMode = false,     -- grey frame art and a dark page in Missing Prerequisites, like the DarkMode addon
+    textDesaturate = 0,   -- 0-1: the guide's text colours moved toward grey
     upcomingHidden = false,   -- the upcoming steps hidden as a whole (arrow button on the header bar)
     -- Display
     scale = 1,            -- on top of the quest tracker's own scale
@@ -43,6 +45,7 @@ ns.RANGES = {
     scale = {0.5, 2, 0.05},
     width = {200, 600, 5},
     height = {100, 1200, 10},
+    textDesaturate = {0, 1, 0.05},
 }
 
 function ns.Clamp(key, value)
@@ -129,6 +132,59 @@ local function RunParts(rxp)
         end
     end
 end
+
+--------------------------------------------------------------------------------------------------
+-- Dark mode: the addon's frame art in grey instead of the game's brown and gold, the way the DarkMode addon tints the
+-- default interface. Textures register once (ns.Tint) and keep their light colour; a change of the option colours
+-- them again, and parts with a look of their own (Missing Prerequisites) are called through ns.OnTheme.
+
+local DARK_ART = 0.35
+local tinted = setmetatable({}, {__mode = "k"})
+local themeCallbacks = {}
+local themeShown
+
+function ns.IsDark()
+    return ns.db and ns.db.darkMode and true or false
+end
+
+local function TintOne(texture, light)
+    if ns.IsDark() then
+        local grey = light.dark or DARK_ART
+        if texture.SetDesaturated then texture:SetDesaturated(true) end
+        texture:SetVertexColor(grey, grey, grey, light[4])
+    else
+        if texture.SetDesaturated then texture:SetDesaturated(false) end
+        texture:SetVertexColor(light[1], light[2], light[3], light[4])
+    end
+end
+
+-- dark: how light the texture's grey is in dark mode (0-1). Again for a registered texture: its colour once more
+-- (after a button got a new texture or atlas).
+function ns.Tint(texture, dark)
+    if not texture then return end
+    if tinted[texture] then
+        TintOne(texture, tinted[texture])
+        return texture
+    end
+    local r, g, b, a = texture:GetVertexColor()
+    tinted[texture] = {r or 1, g or 1, b or 1, a or 1, dark = dark}
+    TintOne(texture, tinted[texture])
+    return texture
+end
+
+function ns.OnTheme(callback)
+    themeCallbacks[#themeCallbacks + 1] = callback
+end
+
+local function ApplyTheme()
+    local dark = ns.IsDark()
+    if dark == themeShown then return end
+    themeShown = dark
+    for texture, light in pairs(tinted) do TintOne(texture, light) end
+    for _, callback in ipairs(themeCallbacks) do callback(dark) end
+end
+
+ns.RegisterPart("dark mode", ApplyTheme, function() end)
 
 -- Settings changed: redraw now instead of on the next tick.
 function ns.Refresh()
@@ -367,6 +423,7 @@ function ns.BuildReport()
     if rxp then
         section("Current step", ReportStep, rxp)
         section("Map pins", ReportPins, rxp)
+        if ns.ReportArrow then section("Waypoint arrow", ns.ReportArrow, rxp) end
     else
         add("")
         add("RestedXP is not ready yet.")

@@ -43,6 +43,7 @@ local function Header(w, label)
 
     header.Background = header:CreateTexture(nil, "BACKGROUND")
     header.Background:SetAtlas("UI-QuestTracker-Secondary-Objective-Header")
+    if ns.Tint then ns.Tint(header.Background, 0.55) end
     header.Background:SetAllPoints(header)
 
     header.Text = header:CreateFontString(nil, "ARTWORK",
@@ -61,6 +62,7 @@ end
 local function Border(btn)
     local border = btn:CreateTexture(nil, "OVERLAY")
     border:SetTexture("Interface\\Buttons\\UI-Quickslot2")
+    if ns.Tint then ns.Tint(border, 0.35) end
     border:SetPoint("CENTER", btn, "CENTER")
     local width, height = btn:GetWidth(), btn:GetHeight()
     border:SetSize((width > 0 and width or 25) * BORDER, (height > 0 and height or 25) * BORDER)

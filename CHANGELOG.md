@@ -1,5 +1,12 @@
 # Changelog
 
+## v1.8.0
+
+- Option "Dark mode" (Display): grey header bars, header buttons and button borders, and a dark page with light text in Missing Prerequisites. Fits the DarkMode addon.
+- Option "Text desaturation" (Display): moves the guide's text colours toward grey, 0 to 100%.
+- Keep steps with missing prerequisites: a step is only kept when no later step of the guide, and no guide that follows it, has its quest. Otherwise RestedXP skips it as usual.
+- TomTom's arrow stays on the guide's waypoint: an older guide waypoint left in TomTom is removed and can no longer take the arrow as the closest one. The debug report shows where both arrows point.
+
 ## v1.7.1
 
 - One button per line. A kill line targets only its own mob; two kill lines in a step each get their own.

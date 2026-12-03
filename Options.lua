@@ -32,7 +32,7 @@ local OPTIONS = {
     }, {
         key = "holdMissing",
         name = "Keep steps with missing prerequisites",
-        tooltip = "RestedXP skips a step on its own when its quest is not in your quest log or a quest before it is not done (\"Step skipped: Missing pre-requisites\"). With this on, the step stays, with a red line saying what is missing: click the line to see the quest in Missing Prerequisites, tick it off to skip the step.",
+        tooltip = "RestedXP skips a step on its own when its quest is not in your quest log or a quest before it is not done (\"Step skipped: Missing pre-requisites\"). With this on, the step stays, with a red line saying what is missing: click the line to see the quest in Missing Prerequisites, tick it off to skip the step. Only when no later step has that quest: otherwise RestedXP skips as usual.",
     }, {
         key = "reroute",
         name = "Reroute the route guide",
@@ -113,6 +113,15 @@ local DISPLAY = {
         name = "Text alignment",
         tooltip = "The guide's text at the left or right side of its frame.",
         values = {{"LEFT", "Left"}, {"RIGHT", "Right"}},
+    }, {
+        key = "darkMode",
+        name = "Dark mode",
+        tooltip = "Grey header bars, header buttons and borders, and a dark page with light text in Missing Prerequisites. Fits the DarkMode addon.",
+    }, {
+        key = "textDesaturate",
+        name = "Text desaturation",
+        tooltip = "Moves the guide's text colours toward grey. 0%: RestedXP's colours. 100%: grey.",
+        percent = true,
     },
 }
 

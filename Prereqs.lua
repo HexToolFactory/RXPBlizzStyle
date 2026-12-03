@@ -14,8 +14,18 @@ local CHAIN_HEIGHT, CHAIN_GAP = 70, 4
 local DETAIL_WIDTH = WINDOW_WIDTH - 18 - LIST_WIDTH - 30 - 18 - 8 - 30
 
 local GOLD = {0.96, 0.79, 0.25}
-local INK = {0.20, 0.12, 0.03}          -- text on parchment
+-- Colours on the page: dark ink on parchment, or (Dark mode) light text on a dark page. The tables are changed in
+-- place by Palette, so whoever holds one reads the theme's colour.
+local INK = {0.20, 0.12, 0.03}
 local INK_SOFT = {0.33, 0.24, 0.12}
+local INK_TITLE = {0.20, 0.12, 0.03}
+local XP_COLOR = {0.10, 0.25, 0.55}
+local PALETTE = {
+    {INK, {0.20, 0.12, 0.03}, {0.90, 0.88, 0.84}},
+    {INK_SOFT, {0.33, 0.24, 0.12}, {0.68, 0.66, 0.62}},
+    {INK_TITLE, {0.20, 0.12, 0.03}, {1.00, 0.82, 0.00}},
+    {XP_COLOR, {0.10, 0.25, 0.55}, {0.55, 0.75, 1.00}},
+}
 local AVAILABLE_ICON = "Interface\\GossipFrame\\AvailableQuestIcon"
 local ACTIVE_ICON = "Interface\\GossipFrame\\ActiveQuestIcon"
 
@@ -967,10 +977,45 @@ local function SetBackdrop(f, bg, border, edge, inset)
     })
 end
 
-local function Line(parent, layer, r, g, b, a)
+-- Things coloured by the theme, with their light and dark colours: font strings (by colour table), colour
+-- textures, backdrops. A theme change colours them all again.
+local inked = setmetatable({}, {__mode = "k"})
+local lines = setmetatable({}, {__mode = "k"})
+local backdrops = setmetatable({}, {__mode = "k"})
+
+local function Ink(fontString, color)
+    inked[fontString] = color
+    fontString:SetTextColor(unpack(color))
+end
+
+local function Dark()
+    return ns.IsDark and ns.IsDark()
+end
+
+local function ColorLine(texture)
+    local colors = lines[texture]
+    texture:SetColorTexture(unpack(Dark() and colors[2] or colors[1]))
+end
+
+-- dark: the line's colour in dark mode; without it the line keeps its colour.
+local function Line(parent, layer, r, g, b, a, dark)
     local texture = parent:CreateTexture(nil, layer or "ARTWORK")
-    texture:SetColorTexture(r, g, b, a)
+    lines[texture] = {{r, g, b, a}, dark or {r, g, b, a}}
+    ColorLine(texture)
     return texture
+end
+
+-- light / dark: {background colour, border colour}; a missing border colour leaves the border as it is.
+local function ColorBackdrop(f)
+    local colors = backdrops[f]
+    local theme = Dark() and colors.dark or colors.light
+    f:SetBackdropColor(unpack(theme[1]))
+    if theme[2] then f:SetBackdropBorderColor(unpack(theme[2])) end
+end
+
+local function ThemedBackdrop(f, light, dark)
+    backdrops[f] = {light = light, dark = dark}
+    ColorBackdrop(f)
 end
 
 local function Font(fontString, preferred, fallback)
@@ -993,6 +1038,26 @@ local STATUS_TEXT = {
     item = {"Needs its starting item", 0.62, 0.08, 0.05},
     unknown = {"Not in Questie's database", 0.45, 0.40, 0.34},
 }
+-- Light and dark colours of each status.
+local STATUS_PALETTE = {
+    available = {{0.10, 0.42, 0.06}, {0.45, 0.85, 0.35}},
+    log = {{0.10, 0.25, 0.55}, {0.55, 0.75, 1.00}},
+    level = {{0.62, 0.08, 0.05}, {1.00, 0.40, 0.35}},
+    locked = {{0.40, 0.33, 0.24}, {0.68, 0.66, 0.62}},
+    item = {{0.62, 0.08, 0.05}, {1.00, 0.40, 0.35}},
+    unknown = {{0.45, 0.40, 0.34}, {0.60, 0.58, 0.55}},
+}
+
+local function Palette(dark)
+    local pick = dark and 3 or 2
+    for _, entry in ipairs(PALETTE) do
+        for i = 1, 3 do entry[1][i] = entry[pick][i] end
+    end
+    for status, colors in pairs(STATUS_PALETTE) do
+        local color = colors[dark and 2 or 1]
+        for i = 1, 3 do STATUS_TEXT[status][i + 1] = color[i] end
+    end
+end
 
 local function StatusText(info)
     local status = STATUS_TEXT[info.status]
@@ -1421,7 +1486,7 @@ local function CreateChainRow(parent)
     row.Number:SetPoint("TOPLEFT", 4, -6)
     row.Number:SetWidth(26)
     row.Number:SetJustifyH("RIGHT")
-    row.Number:SetTextColor(unpack(INK_SOFT))
+    Ink(row.Number, INK_SOFT)
     row.Number:SetShadowColor(0, 0, 0, 0)
     row.Icon = row:CreateTexture(nil, "ARTWORK")
     row.Icon:SetSize(18, 18)
@@ -1451,7 +1516,7 @@ local function CreateChainRow(parent)
     row.Objective:SetWidth(DETAIL_WIDTH - 16 - 58 - 8)
     row.Objective:SetJustifyH("LEFT")
     if row.Objective.SetMaxLines then row.Objective:SetMaxLines(4) end
-    row.Objective:SetTextColor(unpack(INK))
+    Ink(row.Objective, INK)
     row.Objective:SetShadowColor(0, 0, 0, 0)
     row:SetScript("OnEnter", ChainRow_OnEnter)
     row:SetScript("OnLeave", ChainRow_OnLeave)
@@ -1497,8 +1562,6 @@ local function UpdateScrollBar(scroll)
     bar:SetShown(scrollable)
     if not scrollable then scroll:SetVerticalScroll(0) end
 end
-
-local XP_COLOR = {0.10, 0.25, 0.55}
 
 local function FormatXp(xp)
     return (BreakUpLargeNumbers and BreakUpLargeNumbers(xp) or tostring(xp)) .. " XP"
@@ -1769,14 +1832,15 @@ local function CreateRouteRow(parent)
     local row = CreateFrame("Button", nil, parent)
     row.Hover = row:CreateTexture(nil, "BACKGROUND")
     row.Hover:SetAllPoints()
-    row.Hover:SetColorTexture(0.45, 0.30, 0.10, 0.14)
+    lines[row.Hover] = {{0.45, 0.30, 0.10, 0.14}, {1, 1, 1, 0.06}}
+    ColorLine(row.Hover)
     row.Hover:Hide()
     row.Number = row:CreateFontString(nil, "OVERLAY")
     Font(row.Number, "QuestFont", "GameFontNormal")
     row.Number:SetPoint("TOPLEFT", 4, -5)
     row.Number:SetWidth(26)
     row.Number:SetJustifyH("RIGHT")
-    row.Number:SetTextColor(unpack(INK))
+    Ink(row.Number, INK)
     row.Number:SetShadowColor(0, 0, 0, 0)
     row.Text = row:CreateFontString(nil, "OVERLAY")
     Font(row.Text, "QuestFont", "GameFontHighlight")
@@ -1784,7 +1848,7 @@ local function CreateRouteRow(parent)
     row.Text:SetPoint("RIGHT", -8, 0)
     row.Text:SetJustifyH("LEFT")
     row.Text:SetWordWrap(false)
-    row.Text:SetTextColor(unpack(INK))
+    Ink(row.Text, INK)
     row.Text:SetShadowColor(0, 0, 0, 0)
     row.Way = row:CreateFontString(nil, "OVERLAY")
     Font(row.Way, "QuestFontNormalSmall", "GameFontHighlightSmall")
@@ -1792,7 +1856,7 @@ local function CreateRouteRow(parent)
     row.Way:SetWidth(DETAIL_WIDTH - 38 - 16)
     row.Way:SetJustifyH("LEFT")
     if row.Way.SetMaxLines then row.Way:SetMaxLines(3) end
-    row.Way:SetTextColor(unpack(INK_SOFT))
+    Ink(row.Way, INK_SOFT)
     row.Way:SetShadowColor(0, 0, 0, 0)
     row:SetScript("OnEnter", RouteRow_OnEnter)
     row:SetScript("OnLeave", RouteRow_OnLeave)
@@ -1950,11 +2014,11 @@ local function ShowDetail()
         row.Number:SetText(i .. ".")
         SetQuestIcon(row.Icon, info.status)
         row.Name:SetText(info.name)
-        row.Name:SetTextColor(unpack(INK))
+        Ink(row.Name, INK)
         row.Meta:SetText(MetaLine(info))
         row.Status:SetText(StatusText(info))
         row.Status:SetTextColor(select(2, StatusText(info)))
-        row.Meta:SetTextColor(unpack(INK_SOFT))
+        Ink(row.Meta, INK_SOFT)
         -- What the quest asks for: Questie's objective text, else the names of what it is about.
         local objective = info.objective
             or (info.objectiveNames and #info.objectiveNames > 0 and table.concat(info.objectiveNames, ", "))
@@ -2005,7 +2069,13 @@ end
 
 local function ColorListRow(row)
     local chosen = row.index == selected
-    row:SetBackdropBorderColor(chosen and 0.85 or 0.34, chosen and 0.65 or 0.27, chosen and 0.25 or 0.16, chosen and 1 or 0.85)
+    if chosen then
+        row:SetBackdropBorderColor(0.85, 0.65, 0.25, 1)
+    elseif Dark() then
+        row:SetBackdropBorderColor(0.30, 0.30, 0.30, 0.85)
+    else
+        row:SetBackdropBorderColor(0.34, 0.27, 0.16, 0.85)
+    end
     row.Selected:SetShown(chosen)
 end
 
@@ -2049,7 +2119,7 @@ local function CreateListRow(parent)
     local row = CreateFrame("Button", nil, parent, "BackdropTemplate")
     row:SetHeight(ROW_HEIGHT)
     SetBackdrop(row, "Interface\\Buttons\\WHITE8X8", "Interface\\Tooltips\\UI-Tooltip-Border", 12, 3)
-    row:SetBackdropColor(0.08, 0.065, 0.05, 0.92)
+    ThemedBackdrop(row, {{0.08, 0.065, 0.05, 0.92}}, {{0.07, 0.07, 0.07, 0.92}})
     row:SetHighlightTexture("Interface\\QuestFrame\\UI-QuestTitleHighlight", "ADD")
     row:GetHighlightTexture():SetAlpha(0.35)
     row.Selected = row:CreateTexture(nil, "BACKGROUND", nil, 1)
@@ -2109,7 +2179,7 @@ local function CreateGroupHeader(parent)
     header.Name:SetJustifyH("LEFT")
     header.Name:SetWordWrap(false)
     header.Name:SetTextColor(unpack(GOLD))
-    local line = Line(header, "ARTWORK", 0.68, 0.52, 0.20, 0.45)
+    local line = Line(header, "ARTWORK", 0.68, 0.52, 0.20, 0.45, {0.35, 0.35, 0.35, 0.6})
     line:SetPoint("BOTTOMLEFT", 2, 1)
     line:SetPoint("BOTTOMRIGHT", -2, 1)
     line:SetHeight(1)
@@ -2265,6 +2335,15 @@ local function CreateScroll(parent, name, width)
     return scroll
 end
 
+-- Dark mode switched: the page's colours, then everything coloured by them.
+if ns.OnTheme then ns.OnTheme(function(dark)
+    Palette(dark)
+    for fontString, color in pairs(inked) do fontString:SetTextColor(unpack(color)) end
+    for texture in pairs(lines) do ColorLine(texture) end
+    for f in pairs(backdrops) do ColorBackdrop(f) end
+    Refresh()
+end) end
+
 local function CreateWindow()
     frame = CreateFrame("Frame", "RXPBlizzStylePrereqFrame", UIParent, "BackdropTemplate")
     frame:SetSize(WINDOW_WIDTH, WINDOW_HEIGHT)
@@ -2277,18 +2356,18 @@ local function CreateWindow()
     frame:SetScript("OnDragStart", frame.StartMoving)
     frame:SetScript("OnDragStop", frame.StopMovingOrSizing)
     SetBackdrop(frame, "Interface\\FrameGeneral\\UI-Background-Rock", "Interface\\DialogFrame\\UI-DialogBox-Border", 24, 6)
-    frame:SetBackdropColor(0.045, 0.042, 0.037, 0.99)
+    ThemedBackdrop(frame, {{0.045, 0.042, 0.037, 0.99}, {1, 1, 1, 1}}, {{0.04, 0.04, 0.04, 0.99}, {0.35, 0.35, 0.35, 1}})
     tinsert(UISpecialFrames, frame:GetName())
 
-    local strip = Line(frame, "BACKGROUND", 0.14, 0.10, 0.055, 0.96)
+    local strip = Line(frame, "BACKGROUND", 0.14, 0.10, 0.055, 0.96, {0.10, 0.10, 0.10, 0.96})
     strip:SetPoint("TOPLEFT", 12, -10)
     strip:SetPoint("TOPRIGHT", -12, -10)
     strip:SetHeight(34)
-    local top = Line(frame, "ARTWORK", 0.68, 0.52, 0.20, 0.65)
+    local top = Line(frame, "ARTWORK", 0.68, 0.52, 0.20, 0.65, {0.35, 0.35, 0.35, 0.8})
     top:SetPoint("TOPLEFT", strip, "TOPLEFT")
     top:SetPoint("TOPRIGHT", strip, "TOPRIGHT")
     top:SetHeight(1)
-    local bottom = Line(frame, "ARTWORK", 0.68, 0.52, 0.20, 0.45)
+    local bottom = Line(frame, "ARTWORK", 0.68, 0.52, 0.20, 0.45, {0.35, 0.35, 0.35, 0.6})
     bottom:SetPoint("BOTTOMLEFT", strip, "BOTTOMLEFT")
     bottom:SetPoint("BOTTOMRIGHT", strip, "BOTTOMRIGHT")
     bottom:SetHeight(1)
@@ -2341,13 +2420,13 @@ local function CreateWindow()
     inset:SetPoint("TOPLEFT", frame.List, "TOPRIGHT", 30, 20)
     inset:SetPoint("BOTTOMRIGHT", -18, 18)
     SetBackdrop(inset, "Interface\\Buttons\\WHITE8X8", "Interface\\Tooltips\\UI-Tooltip-Border", 10, 3)
-    inset:SetBackdropColor(0.70, 0.58, 0.39, 1)
-    inset:SetBackdropBorderColor(0.36, 0.23, 0.09, 1)
+    ThemedBackdrop(inset, {{0.70, 0.58, 0.39, 1}, {0.36, 0.23, 0.09, 1}}, {{0.08, 0.08, 0.08, 1}, {0.30, 0.30, 0.30, 1}})
     local parchment = inset:CreateTexture(nil, "BACKGROUND", nil, -3)
     parchment:SetPoint("TOPLEFT", 4, -4)
     parchment:SetPoint("BOTTOMRIGHT", -4, 4)
     parchment:SetTexture("Interface\\QuestFrame\\QuestBG")
     parchment:SetVertexColor(1.00, 0.96, 0.84, 1.00)
+    if ns.Tint then ns.Tint(parchment, 0.12) end   -- Dark mode: a faint grey page
 
     local detail = {}
     frame.Detail = detail
@@ -2360,30 +2439,30 @@ local function CreateWindow()
     detail.Title:SetPoint("TOPLEFT", 14, -10)
     detail.Title:SetPoint("RIGHT", -14, 0)
     detail.Title:SetJustifyH("LEFT")
-    detail.Title:SetTextColor(unpack(INK))
+    Ink(detail.Title, INK_TITLE)
     detail.Title:SetShadowColor(0, 0, 0, 0)
     detail.Intro = detail.Content:CreateFontString(nil, "OVERLAY")
     Font(detail.Intro, "QuestFont", "GameFontHighlight")
     detail.Intro:SetPoint("TOPLEFT", detail.Title, "BOTTOMLEFT", 0, -10)
     detail.Intro:SetPoint("RIGHT", -14, 0)
     detail.Intro:SetJustifyH("LEFT")
-    detail.Intro:SetTextColor(unpack(INK))
+    Ink(detail.Intro, INK)
     detail.Intro:SetShadowColor(0, 0, 0, 0)
     detail.Section = detail.Content:CreateFontString(nil, "OVERLAY")
     Font(detail.Section, "QuestTitleFont", "GameFontNormal")
     detail.Section:SetText("Do these first, in this order")
-    detail.Section:SetTextColor(unpack(INK))
+    Ink(detail.Section, INK_TITLE)
     detail.Section:SetShadowColor(0, 0, 0, 0)
     detail.ChainXp = detail.Content:CreateFontString(nil, "OVERLAY")
     Font(detail.ChainXp, "QuestFont", "GameFontNormal")
     detail.ChainXp:SetJustifyH("RIGHT")
-    detail.ChainXp:SetTextColor(unpack(XP_COLOR))
+    Ink(detail.ChainXp, XP_COLOR)
     detail.ChainXp:SetShadowColor(0, 0, 0, 0)
     detail.Then = detail.Content:CreateFontString(nil, "OVERLAY")
     Font(detail.Then, "QuestFontNormalSmall", "GameFontHighlightSmall")
     detail.Then:SetPoint("RIGHT", -14, 0)
     detail.Then:SetJustifyH("LEFT")
-    detail.Then:SetTextColor(unpack(INK_SOFT))
+    Ink(detail.Then, INK_SOFT)
     detail.Then:SetShadowColor(0, 0, 0, 0)
     detail.After = detail.Content:CreateFontString(nil, "OVERLAY")
     Font(detail.After, "QuestFontNormalSmall", "GameFontHighlightSmall")
@@ -2391,7 +2470,7 @@ local function CreateWindow()
     detail.After:SetPoint("RIGHT", -14, 0)
     detail.After:SetJustifyH("LEFT")
     detail.After:SetSpacing(2)
-    detail.After:SetTextColor(unpack(INK_SOFT))
+    Ink(detail.After, INK_SOFT)
     detail.After:SetShadowColor(0, 0, 0, 0)
 
     frame:SetScript("OnShow", Refresh)
@@ -2525,7 +2604,7 @@ local function CreatePrompt()
     prompt:SetClampedToScreen(true)
     prompt:EnableMouse(true)
     SetBackdrop(prompt, "Interface\\FrameGeneral\\UI-Background-Rock", "Interface\\DialogFrame\\UI-DialogBox-Border", 24, 6)
-    prompt:SetBackdropColor(0.045, 0.042, 0.037, 0.99)
+    ThemedBackdrop(prompt, {{0.045, 0.042, 0.037, 0.99}, {1, 1, 1, 1}}, {{0.04, 0.04, 0.04, 0.99}, {0.35, 0.35, 0.35, 1}})
     tinsert(UISpecialFrames, prompt:GetName())
 
     prompt.Title = prompt:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge")
