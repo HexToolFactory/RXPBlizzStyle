@@ -1,5 +1,9 @@
 # Changelog
 
+## v1.9.0
+
+- Option "Font size" (Display): the guide's lines at a size of your choice, header bars 2 larger, on every section (current, upcoming and previous steps). Set again on every redraw, so new rows and other addons' font changes follow. Scale still applies on top. Off by default: the quest tracker's own fonts.
+
 ## v1.8.0
 
 - Option "Dark mode" (Display): grey header bars, header buttons and button borders, and a dark page with light text in Missing Prerequisites. Fits the DarkMode addon.

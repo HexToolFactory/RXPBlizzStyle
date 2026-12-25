@@ -32,6 +32,7 @@ ns.defaults = {
     textAlign = "LEFT",   -- the guide's text at the frame's left or right side
     darkMode = false,     -- grey frame art and a dark page in Missing Prerequisites, like the DarkMode addon
     textDesaturate = 0,   -- 0-1: the guide's text colours moved toward grey
+    fontSize = 0,         -- size of the guide's lines (header bars 2 larger); 0: the quest tracker's own fonts
     upcomingHidden = false,   -- the upcoming steps hidden as a whole (arrow button on the header bar)
     -- Display
     scale = 1,            -- on top of the quest tracker's own scale
@@ -46,6 +47,7 @@ ns.RANGES = {
     width = {200, 600, 5},
     height = {100, 1200, 10},
     textDesaturate = {0, 1, 0.05},
+    fontSize = {0, 30, 1},
 }
 
 function ns.Clamp(key, value)

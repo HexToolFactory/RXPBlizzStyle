@@ -122,6 +122,11 @@ local DISPLAY = {
         name = "Text desaturation",
         tooltip = "Moves the guide's text colours toward grey. 0%: RestedXP's colours. 100%: grey.",
         percent = true,
+    }, {
+        key = "fontSize",
+        name = "Font size",
+        tooltip = "Size of the guide's text, header bars 2 larger. Scale still applies on top. Off: the quest tracker's own fonts.",
+        zeroLabel = "Off",
     },
 }
 
@@ -159,6 +164,9 @@ local function AddControl(category, option)
             if option.percent then
                 slider:SetLabelFormatter(MinimalSliderWithSteppersMixin.Label.Right,
                     function(value) return ("%d%%"):format(value * 100 + 0.5) end)
+            elseif option.zeroLabel then
+                slider:SetLabelFormatter(MinimalSliderWithSteppersMixin.Label.Right,
+                    function(value) return value < 0.5 and option.zeroLabel or ("%d"):format(value + 0.5) end)
             else
                 slider:SetLabelFormatter(MinimalSliderWithSteppersMixin.Label.Right)
             end

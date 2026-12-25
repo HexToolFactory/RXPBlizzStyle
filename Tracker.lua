@@ -21,6 +21,40 @@ local function Width() return ns.Clamp("width", ns.db.width) end
 local function UserScale() return ns.Clamp("scale", ns.db.scale) end
 local function Height() return ns.Clamp("height", ns.db.height) end
 
+-- Font size (Display): the guide's lines at that size and its header bars 2 larger, in the face of the quest
+-- tracker's font; set again on every draw, so rows made later and fonts changed by other addons follow. 0: the
+-- quest tracker's own font objects.
+local LINE_FONT, HEADER_FONT = "ObjectiveTrackerLineFont", "ObjectiveTrackerHeaderFont"
+local FALLBACK_FONT = {[LINE_FONT] = "GameFontHighlight", [HEADER_FONT] = "GameFontNormalMed2"}
+local MIN_FONT = 8
+
+local function FontSize()
+    local size = math.floor((tonumber(ns.db and ns.db.fontSize) or 0) + 0.5)
+    if size <= 0 then return nil end
+    return math.max(size, MIN_FONT)
+end
+
+local function ApplyFont(fontString, objectName, extra)
+    if not fontString then return end
+    local object = _G[objectName] or _G[FALLBACK_FONT[objectName]]
+    local size = FontSize()
+    if not size then
+        if fontString.customFont then
+            fontString.customFont = nil
+            if object then fontString:SetFontObject(object) end
+        end
+        return
+    end
+    local file, _, flags
+    if object and object.GetFont then file, _, flags = object:GetFont() end
+    if not file then file, _, flags = fontString:GetFont() end
+    local _, current = fontString:GetFont()
+    if file and (fontString.customFont ~= size + extra or not current or math.abs(current - size - extra) > 0.05) then
+        fontString:SetFont(file, size + extra, flags or "")
+        fontString.customFont = size + extra
+    end
+end
+
 local COLORS = {
     title = {"Header", 0.75, 0.61, 0},
     titleHover = {"HeaderHighlight", 1, 0.82, 0},
@@ -74,6 +108,7 @@ local trackerOrigin      -- where the tracker and its header bar are at full siz
 local drawFloor   -- how far down rows may reach (a negative offset from the top), nil = no limit
 local rows = {}
 local dashWidth
+local measure   -- a hidden dash in the line font: the dash's width
 local lastSignature
 local scrollOffset, scrollStep = 0, nil
 local listIsFull = false
@@ -1149,12 +1184,24 @@ local function Build()
     grip:SetScript("OnLeave", GameTooltip_Hide)
     grip:Hide()
 
-    local measure = root:CreateFontString(nil, "ARTWORK",
+    measure = root:CreateFontString(nil, "ARTWORK",
         ObjectiveTrackerLineFont and "ObjectiveTrackerLineFont" or "GameFontHighlight")
     measure:SetText(QUEST_DASH or "- ")
     dashWidth = measure:GetStringWidth()
     if not dashWidth or dashWidth < 4 then dashWidth = 10 end
     measure:Hide()
+end
+
+-- The font size setting on the header bars on every draw, the dash's width once per change.
+local appliedFont = false
+local function ApplyFonts()
+    for _, header in ipairs({activeHeader, upcomingHeader}) do ApplyFont(header.Text, HEADER_FONT, 2) end
+    local size = FontSize()
+    if size == appliedFont then return end
+    appliedFont = size
+    ApplyFont(measure, LINE_FONT, 0)
+    local width = measure:GetStringWidth()
+    dashWidth = width and width >= 4 and width or 10
 end
 
 -- The width setting, applied to the frames that have a size of their own.
@@ -1569,6 +1616,9 @@ local function PlaceRow(kind, line, block, y)
     row.Check:SetPoint("TOPLEFT", dashX - (rightText and 3 or 10), 2)
     row.Toggle:ClearAllPoints()
     row.Toggle:SetPoint("TOPLEFT", dashX - (rightText and 3 or 10), 2)
+    row.Toggle:SetSize(10 + dashWidth, math.max(16, FontSize() or 0))
+    ApplyFont(row.Text, LINE_FONT, 0)
+    ApplyFont(row.Dash, LINE_FONT, 0)
     row.Dash:SetShown(row.state == "todo")
     row.Check:SetShown(row.state == "done")
     row.Toggle:SetShown(row.element ~= nil and row.state ~= "note" and not block.upcoming)
@@ -2170,6 +2220,7 @@ local function Update(rxp)
     listIsFull = #upcoming >= UpcomingCount()
 
     ApplyWidth()
+    ApplyFonts()
     local left, height = Place()
     if not left then return end
     local floor = height and -height or nil
